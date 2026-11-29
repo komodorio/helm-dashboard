@@ -4,6 +4,8 @@
 
 ### Shutting down the app
 
+
+
 If you run the tool locally, you can shutdown the running process. This is useful when you can't find the console where
 you started it, or when it was started without console.
 
@@ -11,6 +13,23 @@ To close Helm-dashboard, click on the button in the rightmost corner of the scre
 Helm-dashboard will be shut down.
 
 ![Shutdown_screenshot](images/screenshot_shut_down.png)
+
+
+
+## REST API
+
+Helm Dashboard provides a REST API for interacting with the application programmatically.
+
+To access the REST API documentation:
+
+1. Open Helm Dashboard.
+2. Click the **Help** menu.
+3. Select **REST API**.
+4. The API documentation will open in your browser.
+
+The API documentation describes the available endpoints and how to interact with them. It can help users integrate Helm Dashboard with scripts, automation tools, and other applications.
+
+
 
 ## Releases Management Section
 
