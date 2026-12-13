@@ -36,10 +36,11 @@ export default function InstalledPackageCard({
   });
   const { data: status } = useGetApplicationStatus();
 
-  const { data: latestVersionResult } = useGetLatestVersion(release.chartName, {
-    queryKey: ["chartName", release.chartName],
-    enabled: !status?.NoLatest,
-  });
+  const { data: latestVersionResult } = useGetLatestVersion(
+    release.chartName,
+    release.description,
+    { enabled: !status?.NoLatest }
+  );
 
   const { data: statusData = [], isLoading } = useQuery<ReleaseHealthStatus[]>({
     queryKey: ["resourceStatus", release],
