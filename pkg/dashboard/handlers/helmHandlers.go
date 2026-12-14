@@ -276,20 +276,16 @@ func (h *HelmHandler) RepoLatestVer(c *gin.Context) {
 			return
 		}
 
-		// caching it to avoid too many requests
-		found, err := h.Data.Cache.String("chart-artifacthub-query/"+qp.Name, nil, func() (string, error) {
-			return h.repoFromArtifactHub(qp.Name)
-		})
+		found, err := h.repoFromArtifactHub(qp.Name, c.Query("chart_description"))
 		if err != nil {
 			_ = c.AbortWithError(http.StatusInternalServerError, err)
 			return
 		}
 
-		if found == "" {
+		if found == nil {
 			c.Status(http.StatusNoContent)
 		} else {
-			c.Header("Content-Type", "application/json")
-			c.String(http.StatusOK, found)
+			c.JSON(http.StatusOK, []*RepoChartElement{found})
 		}
 	}
 }
@@ -615,15 +611,37 @@ func (h *HelmHandler) handleGetSection(rel *objects.Release, section string, rDi
 	return res, nil
 }
 
-func (h *HelmHandler) repoFromArtifactHub(name string) (string, error) {
-	results, err := objects.QueryArtifactHub(name)
-	if err != nil {
-		log.Warnf("Failed to query ArtifactHub: %s", err)
-		return "", nil // swallowing the error to not annoy users
+func (h *HelmHandler) repoFromArtifactHub(name, description string) (*RepoChartElement, error) {
+	// Releases with the same chart name can prefer different repositories.
+	cached, err := h.Data.Cache.String("chart-artifacthub-query/"+name, nil, func() (string, error) {
+		results, err := objects.QueryArtifactHub(name)
+		if err != nil {
+			log.Warnf("Failed to query ArtifactHub: %s", err)
+			return "", nil
+		}
+		buf, err := json.Marshal(results)
+		return string(buf), err
+	})
+	if err != nil || cached == "" {
+		return nil, err
 	}
 
-	if len(results) == 0 {
-		return "", nil
+	var results []*objects.ArtifactHubResult
+	if err := json.Unmarshal([]byte(cached), &results); err != nil || len(results) == 0 {
+		return nil, err
+	}
+
+	if description = strings.TrimSpace(description); description != "" {
+		var matches []*objects.ArtifactHubResult
+		for _, r := range results {
+			if r.Name == name && strings.TrimSpace(r.Description) == description {
+				matches = append(matches, r)
+			}
+		}
+		// Descriptions can change between versions, so keep all results if none match.
+		if len(matches) > 0 {
+			results = matches
+		}
 	}
 
 	sort.SliceStable(results, func(i, j int) bool {
@@ -655,7 +673,7 @@ func (h *HelmHandler) repoFromArtifactHub(name string) (string, error) {
 	})
 
 	r := results[0]
-	buf, err := json.Marshal([]*RepoChartElement{{
+	return &RepoChartElement{
 		Name:            r.Name,
 		Version:         r.Version,
 		AppVersion:      r.AppVersion,
@@ -663,12 +681,7 @@ func (h *HelmHandler) repoFromArtifactHub(name string) (string, error) {
 		Repository:      r.Repository.Name,
 		URLs:            []string{r.Repository.Url},
 		IsSuggestedRepo: true,
-	}})
-	if err != nil {
-		return "", err
-	}
-
-	return string(buf), nil
+	}, nil
 }
 
 type RepoChartElement struct { // TODO: do we need it at all? there is existing repo.ChartVersion in Helm
@@ -738,9 +751,10 @@ type HistoryElement struct {
 	AppVersion  string         `json:"app_version"`
 	Description string         `json:"description"`
 
-	ChartName string `json:"chart_name"` // custom addition on top of Helm
-	ChartVer  string `json:"chart_ver"`  // custom addition on top of Helm
-	HasTests  bool   `json:"has_tests"`
+	ChartName        string `json:"chart_name"` // custom addition on top of Helm
+	ChartDescription string `json:"chart_description,omitempty"`
+	ChartVer         string `json:"chart_ver"` // custom addition on top of Helm
+	HasTests         bool   `json:"has_tests"`
 }
 
 func HReleaseToHistElem(o *release.Release) *HistoryElement {
@@ -758,6 +772,7 @@ func HReleaseToHistElem(o *release.Release) *HistoryElement {
 		res.AppVersion = o.Chart.AppVersion()
 		if o.Chart.Metadata != nil {
 			res.ChartVer = o.Chart.Metadata.Version
+			res.ChartDescription = o.Chart.Metadata.Description
 			res.Chart = fmt.Sprintf("%s-%s", o.Chart.Name(), o.Chart.Metadata.Version)
 		} else {
 			res.Chart = o.Chart.Name()

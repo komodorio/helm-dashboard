@@ -102,7 +102,10 @@ const RevisionDetails = ({
     refetch: refetchLatestVersion,
     isLoading: isLoadingLatestVersion,
     isRefetching: isRefetchingLatestVersion,
-  } = useGetLatestVersion(release.chart_name);
+  } = useGetLatestVersion(
+    release.chart_name,
+    installedRevision.chart_description
+  );
 
   const [showTestsResults, setShowTestResults] = useState(false);
 

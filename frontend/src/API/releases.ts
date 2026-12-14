@@ -219,13 +219,18 @@ export function useGetResourceDescription(
 }
 export function useGetLatestVersion(
   chartName: string,
-  options?: UseQueryOptions<ChartVersion[]>
+  chartDescription?: string,
+  options?: Omit<UseQueryOptions<ChartVersion[]>, "queryKey">
 ) {
+  const params = new URLSearchParams({ name: chartName });
+  if (chartDescription) {
+    params.set("chart_description", chartDescription);
+  }
   return useQuery<ChartVersion[]>({
-    queryKey: ["latestver", chartName],
+    queryKey: ["latestver", chartName, chartDescription],
     queryFn: () =>
       apiService.fetchWithSafeDefaults<ChartVersion[]>({
-        url: `/api/helm/repositories/latestver?name=${chartName}`,
+        url: `/api/helm/repositories/latestver?${params.toString()}`,
         fallback: [],
       }),
     gcTime: 0,

@@ -87,6 +87,7 @@ export type ReleaseRevision = {
   app_version: string;
   description: string;
   chart_name: string;
+  chart_description?: string;
   chart_ver: string;
   has_tests: boolean;
 };
