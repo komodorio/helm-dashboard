@@ -11,6 +11,7 @@ import (
 	"github.com/joomcode/errorx"
 	"github.com/pkg/errors"
 	log "github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 	"gopkg.in/yaml.v3"
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
@@ -20,8 +21,8 @@ import (
 	"helm.sh/helm/v3/pkg/getter"
 	"helm.sh/helm/v3/pkg/registry"
 	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	v1 "k8s.io/apimachinery/pkg/apis/testapigroup/v1"
-	"golang.org/x/sync/errgroup"
 )
 
 type Releases struct {
@@ -259,7 +260,6 @@ type Release struct {
 	HelmConfig        HelmNSConfigGetter
 	Orig              *release.Release
 	StorageNamespace  string
-	revisions         []*Release
 	mx                sync.Mutex
 	restoredChartPath string
 }
@@ -274,27 +274,35 @@ func (r *Release) helmStorageNamespace() string {
 	return ""
 }
 
+type ReleaseHistory []*Release
+
+func (a *Releases) History(namespace, name string) (ReleaseHistory, error) {
+	hc, err := a.HelmConfig(namespace)
+	if err != nil {
+		return nil, errorx.Decorate(err, "failed to get helm config for namespace '%s'", namespace)
+	}
+
+	revs, err := action.NewHistory(hc).Run(name)
+	if err != nil {
+		return nil, errorx.Decorate(err, "failed to get helm release")
+	}
+	if len(revs) == 0 {
+		return nil, errorx.Decorate(driver.ErrReleaseNotFound, "failed to get helm release")
+	}
+
+	history := make(ReleaseHistory, 0, len(revs))
+	for _, rev := range revs {
+		history = append(history, NewRelease(a.HelmConfig, rev, a.Settings, namespace))
+	}
+	return history, nil
+}
+
 func (r *Release) History() ([]*Release, error) {
 	r.mx.Lock()
 	defer r.mx.Unlock()
 
-	hc, err := r.HelmConfig(r.helmStorageNamespace())
-	if err != nil {
-		return nil, errorx.Decorate(err, "failed to get helm config for namespace '%s'", r.helmStorageNamespace())
-	}
-
-	client := action.NewHistory(hc)
-	revs, err := client.Run(r.Orig.Name)
-	if err != nil {
-		return nil, errorx.Decorate(err, "failed to get revisions of release")
-	}
-
-	r.revisions = []*Release{}
-	for _, rev := range revs {
-		r.revisions = append(r.revisions, NewRelease(r.HelmConfig, rev, r.Settings, r.StorageNamespace))
-	}
-
-	return r.revisions, nil
+	releases := Releases{HelmConfig: r.HelmConfig, Settings: r.Settings}
+	return releases.History(r.helmStorageNamespace(), r.Orig.Name)
 }
 
 func (r *Release) Uninstall() error {
@@ -383,10 +391,22 @@ func (r *Release) GetRev(revNo int) (*Release, error) {
 		return nil, errorx.Decorate(err, "failed to get history")
 	}
 
+	return ReleaseHistory(hist).GetRev(revNo)
+}
+
+func (hist ReleaseHistory) GetRev(revNo int) (*Release, error) {
+	var latest *Release
 	for _, rev := range hist {
-		if rev.Orig.Version == revNo {
+		if revNo == 0 {
+			if latest == nil || rev.Orig.Version > latest.Orig.Version {
+				latest = rev
+			}
+		} else if rev.Orig.Version == revNo {
 			return rev, nil
 		}
+	}
+	if latest != nil {
+		return latest, nil
 	}
 
 	return nil, errorx.InternalError.New("No revision found for number %d", revNo)
