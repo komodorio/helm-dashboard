@@ -99,15 +99,23 @@ func (h *HelmHandler) Rollback(c *gin.Context) {
 	c.Status(http.StatusAccepted)
 }
 
-func (h *HelmHandler) History(c *gin.Context) {
-	rel := h.getRelease(c)
-	if rel == nil {
-		return // error state is set inside
+func (h *HelmHandler) getHistory(c *gin.Context) objects.ReleaseHistory {
+	app := h.GetApp(c)
+	if app == nil {
+		return nil
 	}
 
-	revs, err := rel.History()
+	revs, err := app.Releases.History(c.Param("ns"), c.Param("name"))
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		_ = c.AbortWithError(http.StatusBadRequest, err)
+		return nil
+	}
+	return revs
+}
+
+func (h *HelmHandler) History(c *gin.Context) {
+	revs := h.getHistory(c)
+	if revs == nil {
 		return
 	}
 
@@ -442,8 +450,8 @@ func (h *HelmHandler) GetInfoSection(c *gin.Context) {
 		h.EnableClientCache(c)
 	}
 
-	rel := h.getRelease(c)
-	if rel == nil {
+	revs := h.getHistory(c)
+	if revs == nil {
 		return // error state is set inside
 	}
 
@@ -453,7 +461,7 @@ func (h *HelmHandler) GetInfoSection(c *gin.Context) {
 		return
 	}
 
-	rev, err := rel.GetRev(revn)
+	rev, err := revs.GetRev(revn)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return
@@ -468,7 +476,7 @@ func (h *HelmHandler) GetInfoSection(c *gin.Context) {
 			return
 		}
 
-		revDiff, err = rel.GetRev(revN)
+		revDiff, err = revs.GetRev(revN)
 		if err != nil {
 			_ = c.AbortWithError(http.StatusInternalServerError, err)
 			return

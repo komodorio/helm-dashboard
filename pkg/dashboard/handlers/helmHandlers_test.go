@@ -6,15 +6,21 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/komodorio/helm-dashboard/v2/pkg/dashboard/objects"
+	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/cli"
+	kubefake "helm.sh/helm/v3/pkg/kube/fake"
 	"helm.sh/helm/v3/pkg/release"
+	"helm.sh/helm/v3/pkg/storage"
+	"helm.sh/helm/v3/pkg/storage/driver"
 	helmtime "helm.sh/helm/v3/pkg/time"
 )
 
@@ -240,4 +246,98 @@ func TestHReleaseToHistElem(t *testing.T) {
 			t.Errorf("unexpected fields: %+v", res)
 		}
 	})
+}
+
+type countingHistoryDriver struct {
+	*driver.Memory
+	queries int
+}
+
+func (d *countingHistoryDriver) Query(labels map[string]string) ([]*release.Release, error) {
+	d.queries++
+	if labels["name"] == "empty" {
+		return nil, nil
+	}
+	revs, err := d.Memory.Query(labels)
+	// Keep the latest revision first regardless of the memory driver's ordering.
+	sort.Slice(revs, func(i, j int) bool { return revs[i].Version > revs[j].Version })
+	return revs, err
+}
+
+func TestRevisionRequestsReadHistoryOnce(t *testing.T) {
+	d := &countingHistoryDriver{Memory: driver.NewMemory()}
+	store := storage.Init(d)
+	add := func(version int, manifest string) {
+		t.Helper()
+		if err := store.Create(&release.Release{
+			Name: "demo", Namespace: "target", Version: version, Manifest: manifest,
+			Info: &release.Info{Status: release.StatusDeployed},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(3, "third\n")
+	add(1, "first\n")
+
+	var namespace string
+	app := &objects.Application{Releases: &objects.Releases{
+		HelmConfig: func(ns string) (*action.Configuration, error) {
+			namespace = ns
+			return &action.Configuration{
+				Releases:   store,
+				KubeClient: &kubefake.PrintingKubeClient{},
+				Log:        t.Logf,
+			}, nil
+		},
+	}}
+	h := &HelmHandler{Contexted: &Contexted{}}
+	router := gin.New()
+	router.Use(func(c *gin.Context) { c.Set(APP, app) })
+	router.GET("/:ns/:name/history", h.History)
+	router.GET("/:ns/:name/:section", h.GetInfoSection)
+
+	get := func(path string, status int) string {
+		t.Helper()
+		namespace = ""
+		d.queries = 0
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/storage/"+path, nil))
+		if w.Code != status || d.queries != 1 || namespace != "storage" {
+			t.Fatalf("%s: status %d, queries %d, namespace %q, body %s", path, w.Code, d.queries, namespace, w.Body)
+		}
+		if cached := w.Header().Get("Cache-Control") != ""; cached != strings.Contains(path, "?revision=") {
+			t.Errorf("%s: unexpected Cache-Control %q", path, w.Header().Get("Cache-Control"))
+		}
+		return w.Body.String()
+	}
+
+	var history []HistoryElement
+	if err := json.Unmarshal([]byte(get("demo/history", http.StatusOK)), &history); err != nil {
+		t.Fatal(err)
+	}
+	if len(history) != 2 || history[0].Revision != 1 || history[1].Revision != 3 {
+		t.Fatalf("unexpected history: %+v", history)
+	}
+	for _, tc := range []struct{ query, want string }{
+		{"", "third\n"},
+		{"?revision=0", "third\n"},
+		{"?revision=1", "first\n"},
+	} {
+		if got := get("demo/manifests"+tc.query, http.StatusOK); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.query, got, tc.want)
+		}
+	}
+	diff := get("demo/manifests?revision=3&revisionDiff=1", http.StatusOK)
+	if !strings.Contains(diff, "-first\n+third\n") {
+		t.Errorf("expected diff from 1 to 3, got %q", diff)
+	}
+	get("demo/manifests?revision=2", http.StatusInternalServerError)
+	get("missing/history", http.StatusBadRequest)
+	get("empty/history", http.StatusBadRequest)
+	get("empty/manifests", http.StatusBadRequest)
+
+	add(4, "fourth\n")
+	if got := get("demo/manifests", http.StatusOK); got != "fourth\n" {
+		t.Errorf("expected new revision, got %q", got)
+	}
 }
