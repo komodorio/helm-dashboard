@@ -37,14 +37,14 @@ Return the proper Docker Image Registry Secret Names (deprecated: use common.ima
   {{- end -}}
 
   {{- range .images -}}
-    {{- range .pullSecrets -}}
+    {{- range concat (.imagePullSecrets | default list) (.pullSecrets | default list) -}}
       {{- $pullSecrets = append $pullSecrets . -}}
     {{- end -}}
   {{- end -}}
 
   {{- if (not (empty $pullSecrets)) }}
 imagePullSecrets:
-    {{- range $pullSecrets }}
+    {{- range $pullSecrets | uniq }}
   - name: {{ . }}
     {{- end }}
   {{- end }}
