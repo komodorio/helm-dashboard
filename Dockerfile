@@ -1,5 +1,5 @@
 # Stage - frontend
-FROM node:latest as frontend
+FROM --platform=${BUILDPLATFORM:-linux/amd64} node:latest as frontend
 
 WORKDIR /build
 
