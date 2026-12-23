@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -102,6 +103,77 @@ func TestRepoLatestVerArtifactHub(t *testing.T) {
 			if len(got) != 1 || !got[0].IsSuggestedRepo || got[0].Repository != tc.wantRepo ||
 				len(got[0].URLs) != 1 || got[0].URLs[0] != "https://"+tc.wantRepo+".test" {
 				t.Fatalf("expected one suggestion for %s, got %+v", tc.wantRepo, got)
+			}
+		})
+	}
+}
+
+func TestRepoLatestVerAcrossRepositories(t *testing.T) {
+	dir := t.TempDir()
+	settings := cli.New()
+	settings.RepositoryConfig = filepath.Join(dir, "repositories.yaml")
+	settings.RepositoryCache = dir
+
+	files := map[string]string{
+		"repositories.yaml": `apiVersion: ""
+repositories:
+- name: mirror
+  url: https://mirror.test
+- name: upstream
+  url: https://upstream.test
+- name: copy
+  url: https://copy.test
+`,
+		"mirror-index.yaml": `apiVersion: v1
+entries:
+  demo:
+  - {apiVersion: v2, name: demo, version: 1.9.0, urls: [demo.tgz]}
+  tagged:
+  - {apiVersion: v2, name: tagged, version: v1.9.0, urls: [tagged.tgz]}
+`,
+		"upstream-index.yaml": `apiVersion: v1
+entries:
+  demo:
+  - {apiVersion: v2, name: demo, version: 1.10.0, urls: [demo.tgz]}
+  tagged:
+  - {apiVersion: v2, name: tagged, version: 1.10.0, urls: [tagged.tgz]}
+`,
+		"copy-index.yaml": `apiVersion: v1
+entries:
+  demo:
+  - {apiVersion: v2, name: demo, version: 1.10.0, urls: [demo.tgz]}
+`,
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	app, err := objects.NewApplication(settings, func(string) (*action.Configuration, error) {
+		return &action.Configuration{RESTClientGetter: settings.RESTClientGetter()}, nil
+	}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &HelmHandler{Contexted: &Contexted{Data: &objects.DataLayer{StatusInfo: &objects.StatusInfo{}}}}
+	router := gin.New()
+	router.GET("/latestver", func(c *gin.Context) {
+		c.Set(APP, app)
+		h.RepoLatestVer(c)
+	})
+
+	for _, name := range []string{"demo", "tagged"} {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/latestver?name="+name, nil))
+			var got []RepoChartElement
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+				t.Fatalf("status %d: %v", w.Code, err)
+			}
+			if len(got) != 1 || got[0].Version != "1.10.0" || got[0].Repository != "upstream" {
+				t.Fatalf("expected 1.10.0 from upstream, got %+v", got)
 			}
 		})
 	}

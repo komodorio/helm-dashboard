@@ -260,6 +260,8 @@ func (h *HelmHandler) RepoLatestVer(c *gin.Context) {
 		return
 	}
 
+	sort.Stable(sort.Reverse(rep)) // newest version first, on a tie keep the order of the repositories
+
 	res := []*RepoChartElement{}
 	for _, r := range rep {
 		res = append(res, &RepoChartElement{
@@ -271,10 +273,6 @@ func (h *HelmHandler) RepoLatestVer(c *gin.Context) {
 			URLs:        r.URLs,
 		})
 	}
-
-	sort.Slice(res, func(i, j int) bool {
-		return semver.Compare(res[i].Version, res[j].Version) > 0
-	})
 
 	if len(res) > 0 {
 		c.IndentedJSON(http.StatusOK, res[:1])
