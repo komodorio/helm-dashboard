@@ -7,7 +7,7 @@ metadata:
   annotations:
     "helm.sh/hook": test
 spec:
-  {{- include "helm-dashboard.imagePullSecrets" . | nindent 2 }}
+  {{- include "test.imagePullSecrets" . | nindent 2 }}
   containers:
     - name: wget
       image: {{ include "test.image" . }}

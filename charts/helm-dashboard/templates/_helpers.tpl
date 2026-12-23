@@ -60,6 +60,13 @@ Return the proper image Registry Secret Names
 {{ include "common.images.pullSecrets" (dict "images" (list .Values.image) "global" .Values.global) }}
 {{- end -}}
 
+{{/*
+Return the proper Docker Image Registry Secret Names for the connection test
+*/}}
+{{- define "test.imagePullSecrets" -}}
+{{ include "common.images.pullSecrets" (dict "images" (list .Values.image .Values.testImage) "global" .Values.global) }}
+{{- end -}}
+
 
 {{/*
 Return the proper image name
