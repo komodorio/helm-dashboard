@@ -2,11 +2,16 @@ package objects
 
 import (
 	"fmt"
+	"io"
+	"strings"
 	"sync"
 	"testing"
 
 	"gotest.tools/v3/assert"
 	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/cli"
 	kubefake "helm.sh/helm/v3/pkg/kube/fake"
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage"
@@ -248,4 +253,42 @@ func TestExtractConfigMapStorageNamespaces(t *testing.T) {
 
 	res := ExtractConfigMapStorageNamespaces(cms)
 	assert.DeepEqual(t, res, []string{"production", "staging"})
+}
+
+func TestUpgradeWithoutChartKeepsFiles(t *testing.T) {
+	fakeKubeClient = &kubefake.PrintingKubeClient{Out: io.Discard}
+	fakeStorage = storage.Init(driver.NewMemory())
+	// the memory driver keeps the chart as it is, a release in the cluster has no Raw either
+	err := fakeStorage.Create(&release.Release{
+		Name:      "app",
+		Namespace: "default",
+		Version:   1,
+		Info:      &release.Info{Status: release.StatusDeployed},
+		Chart: &chart.Chart{
+			Metadata: &chart.Metadata{APIVersion: "v2", Name: "app", Version: "0.1.0"},
+			Templates: []*chart.File{{
+				Name: "templates/cm.yaml",
+				Data: []byte("kind: ConfigMap\ndata:\n  {{- (.Files.Glob \"conf/*\").AsConfig | nindent 2 }}\n"),
+			}},
+			Files: []*chart.File{{Name: "conf/app.conf", Data: []byte("port=8080")}},
+		},
+	})
+	assert.NilError(t, err)
+
+	hc := func(ns string) (*action.Configuration, error) {
+		return &action.Configuration{
+			KubeClient:   fakeKubeClient,
+			Releases:     fakeStorage,
+			Capabilities: chartutil.DefaultCapabilities,
+			Log:          t.Logf,
+		}, nil
+	}
+	releases := &Releases{HelmConfig: hc, Settings: cli.New()}
+	rel, err := releases.ByName("default", "app")
+	assert.NilError(t, err)
+
+	res, err := rel.Upgrade("", "", false, false, map[string]interface{}{"replicas": 2})
+	assert.NilError(t, err)
+	assert.Assert(t, strings.Contains(res.Manifest, "app.conf: port=8080"), res.Manifest)
+	assert.Equal(t, len(res.Chart.Files), 1)
 }
