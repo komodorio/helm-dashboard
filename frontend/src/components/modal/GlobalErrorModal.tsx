@@ -55,7 +55,7 @@ export default function GlobalErrorModal({
     >
       <p
         style={{ minWidth: "500px" }}
-        className="border-green-400 text-sm text-error-color"
+        className="border-green-400 text-sm wrap-break-word whitespace-pre-wrap text-error-color"
       >
         {contentText}
       </p>

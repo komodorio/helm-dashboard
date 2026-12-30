@@ -346,6 +346,8 @@ func (r *Release) Rollback(toRevision int) error {
 	return nil
 }
 
+// RunTests returns the logs of the test pods. If a test failed, it returns the
+// logs it could get together with the error.
 func (r *Release) RunTests() (string, error) {
 	r.mx.Lock()
 	defer r.mx.Unlock()
@@ -360,13 +362,23 @@ func (r *Release) RunTests() (string, error) {
 	client.Namespace = storageNS
 	client.Timeout = operationTimeout
 
-	rel, err := client.Run(r.Orig.Name)
-	if err != nil {
-		return "", errorx.Decorate(err, "failed to execute 'helm test' for release '%s'", r.Orig.Name)
+	rel, runErr := client.Run(r.Orig.Name)
+	if runErr != nil {
+		runErr = errorx.Decorate(runErr, "failed to execute 'helm test' for release '%s'", r.Orig.Name)
+	}
+	if rel == nil {
+		return "", runErr
 	}
 
 	var buf bytes.Buffer
-	if err := client.GetPodLogs(&buf, rel); err != nil {
+	err = client.GetPodLogs(&buf, rel)
+	if runErr != nil {
+		if err != nil {
+			log.Debugf("Failed to get all logs of the failed tests: %+v", err)
+		}
+		return buf.String(), runErr
+	}
+	if err != nil {
 		return "", errorx.Decorate(err, "failed to fetch logs for 'helm test' command")
 	}
 	return buf.String(), nil
