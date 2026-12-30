@@ -17,6 +17,7 @@ import (
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage"
 	"helm.sh/helm/v3/pkg/storage/driver"
+	"k8s.io/cli-runtime/pkg/genericclioptions"
 )
 
 // hookKubeClient calls onHook when Helm starts to wait for a hook.
@@ -44,11 +45,15 @@ metadata:
     helm.sh/hook: pre-install,pre-upgrade,pre-rollback,pre-delete,test
 `), 0644))
 
+	noCluster := "http://127.0.0.1:1"
+	flags := genericclioptions.NewConfigFlags(false)
+	flags.APIServer = &noCluster
 	config := &action.Configuration{
-		KubeClient:   &hookKubeClient{PrintingKubeClient: kubefake.PrintingKubeClient{Out: io.Discard}, onHook: onHook},
-		Releases:     storage.Init(driver.NewMemory()),
-		Capabilities: chartutil.DefaultCapabilities,
-		Log:          t.Logf,
+		RESTClientGetter: flags,
+		KubeClient:       &hookKubeClient{PrintingKubeClient: kubefake.PrintingKubeClient{Out: io.Discard}, onHook: onHook},
+		Releases:         storage.Init(driver.NewMemory()),
+		Capabilities:     chartutil.DefaultCapabilities,
+		Log:              t.Logf,
 	}
 	return &Releases{
 		Namespaces: []string{"default"},
@@ -72,7 +77,7 @@ func TestOperationsLimitTheWaitForHooks(t *testing.T) {
 	_, err = rel.Upgrade(chartDir, "", false, false, nil)
 	assert.NilError(t, err)
 	assert.NilError(t, rel.Rollback(1))
-	hookErr = errors.New("test failed") // ends RunTests before it reads the logs of the pod
+	hookErr = errors.New("test failed")
 	_, err = rel.RunTests()
 	assert.ErrorContains(t, err, "test failed")
 	hookErr = nil
