@@ -114,6 +114,8 @@ func (r *Repositories) Add(name string, url string, username string, password st
 		return err
 	}
 
+	rep.CachePath = r.Settings.RepositoryCache
+
 	if _, err := rep.DownloadIndexFile(); err != nil {
 		return errors.Wrapf(err, "looks like %q is not a valid chart repository or cannot be reached", url)
 	}

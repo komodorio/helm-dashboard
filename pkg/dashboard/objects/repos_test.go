@@ -309,6 +309,7 @@ func TestSeedPreconfigured(t *testing.T) {
 	t.Run("happy path", func(t *testing.T) {
 		t.Setenv("HELM_CACHE_HOME", t.TempDir())
 		testRepository := initRepository(t, validRepositoryConfigPath, false)
+		testRepository.Settings.RepositoryCache = t.TempDir()
 
 		seedFile := filepath.Join(t.TempDir(), "repositories.yaml")
 		content := "repositories:\n" +
@@ -334,6 +335,7 @@ func TestSeedPreconfigured(t *testing.T) {
 	t.Run("already present skipped", func(t *testing.T) {
 		t.Setenv("HELM_CACHE_HOME", t.TempDir())
 		testRepository := initRepository(t, validRepositoryConfigPath, false)
+		testRepository.Settings.RepositoryCache = t.TempDir()
 
 		seedFile := filepath.Join(t.TempDir(), "repositories.yaml")
 		content := "repositories:\n" +
@@ -357,6 +359,7 @@ func TestSeedPreconfigured(t *testing.T) {
 	t.Run("rejected entry does not abort rest", func(t *testing.T) {
 		t.Setenv("HELM_CACHE_HOME", t.TempDir())
 		testRepository := initRepository(t, validRepositoryConfigPath, false)
+		testRepository.Settings.RepositoryCache = t.TempDir()
 
 		seedFile := filepath.Join(t.TempDir(), "repositories.yaml")
 		content := "repositories:\n" +
@@ -381,6 +384,7 @@ func TestSeedPreconfigured(t *testing.T) {
 	t.Run("duplicate name in file", func(t *testing.T) {
 		t.Setenv("HELM_CACHE_HOME", t.TempDir())
 		testRepository := initRepository(t, validRepositoryConfigPath, false)
+		testRepository.Settings.RepositoryCache = t.TempDir()
 
 		seedFile := filepath.Join(t.TempDir(), "repositories.yaml")
 		content := "repositories:\n" +
@@ -408,4 +412,27 @@ func TestSeedPreconfigured(t *testing.T) {
 		err = testRepository.SeedFromFile(malformed)
 		assert.Assert(t, err != nil)
 	})
+}
+
+func TestAddUsesConfiguredRepositoryCache(t *testing.T) {
+	indexBytes, err := os.ReadFile("./testdata/testing-index.yaml")
+	assert.NilError(t, err)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(indexBytes)
+	}))
+	t.Cleanup(srv.Close)
+
+	// as with HELM_REPOSITORY_CACHE set: the cache is not under HELM_CACHE_HOME
+	t.Setenv("HELM_CACHE_HOME", t.TempDir())
+	testRepository := initRepository(t, validRepositoryConfigPath, false)
+	testRepository.Settings.RepositoryCache = t.TempDir()
+
+	assert.NilError(t, testRepository.Add("custom-cache", srv.URL, "", ""))
+
+	added, err := testRepository.Get("custom-cache")
+	assert.NilError(t, err)
+	charts, err := added.Charts()
+	assert.NilError(t, err)
+	assert.Assert(t, len(charts) > 0)
 }
