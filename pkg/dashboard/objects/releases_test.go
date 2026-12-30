@@ -1,6 +1,7 @@
 package objects
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -253,6 +254,55 @@ func TestExtractConfigMapStorageNamespaces(t *testing.T) {
 
 	res := ExtractConfigMapStorageNamespaces(cms)
 	assert.DeepEqual(t, res, []string{"production", "staging"})
+}
+
+func TestByNameHelmConfigErrorIncludesNamespace(t *testing.T) {
+	wantErr := errors.New("config unavailable")
+	releases := &Releases{
+		HelmConfig: func(ns string) (*action.Configuration, error) {
+			return nil, wantErr
+		},
+	}
+
+	_, err := releases.ByName("lookup-ns", "demo")
+	if err == nil {
+		t.Fatal("expected error when helm config getter fails")
+	}
+	if !strings.Contains(err.Error(), "lookup-ns") {
+		t.Fatalf("error %q does not include lookup namespace", err.Error())
+	}
+}
+
+func TestRestoreChartRequiresChart(t *testing.T) {
+	rel := NewRelease(fakeHelmNSConfigGetter, &release.Release{
+		Name:      "broken",
+		Namespace: "default",
+		Chart:     nil,
+	}, cli.New(), "default")
+
+	_, err := rel.Upgrade("", "", true, false, nil)
+	if err == nil {
+		t.Fatal("expected error when chart cannot be restored")
+	}
+	if !strings.Contains(err.Error(), "failed to revive chart") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRestoreChartNilMetadata(t *testing.T) {
+	rel := NewRelease(fakeHelmNSConfigGetter, &release.Release{
+		Name:      "broken",
+		Namespace: "default",
+		Chart: &chart.Chart{
+			Metadata: nil,
+			Values:   map[string]interface{}{},
+		},
+	}, cli.New(), "default")
+
+	_, err := rel.restoreChart()
+	if err == nil {
+		t.Fatal("expected error when chart metadata is missing")
+	}
 }
 
 func TestUpgradeWithoutChartKeepsFiles(t *testing.T) {

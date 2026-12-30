@@ -142,7 +142,7 @@ func (a *Releases) ByName(namespace string, name string) (*Release, error) {
 	log.Debugf("Getting release by ns+name: %s/%s", namespace, name)
 	hc, err := a.HelmConfig(namespace)
 	if err != nil {
-		return nil, errorx.Decorate(err, "failed to get helm config for namespace '%s'", "")
+		return nil, errorx.Decorate(err, "failed to get helm config for namespace '%s'", namespace)
 	}
 
 	client := action.NewGet(hc)
@@ -161,7 +161,7 @@ func (a *Releases) Install(namespace string, name string, repoChart string, vers
 
 	hc, err := a.HelmConfig(namespace)
 	if err != nil {
-		return nil, errorx.Decorate(err, "failed to get helm config for namespace '%s'", "")
+		return nil, errorx.Decorate(err, "failed to get helm config for namespace '%s'", namespace)
 	}
 
 	cmd := action.NewInstall(hc)
@@ -488,6 +488,13 @@ func (r *Release) Upgrade(repoChart string, version string, justTemplate bool, f
 func (r *Release) restoreChart() (string, error) {
 	if r.restoredChartPath != "" {
 		return r.restoredChartPath, nil
+	}
+
+	if r.Orig == nil || r.Orig.Chart == nil {
+		return "", errors.New("release has no chart data to restore")
+	}
+	if r.Orig.Chart.Metadata == nil {
+		return "", errors.New("release chart metadata is missing")
 	}
 
 	// we're unlikely to have the original chart, let's try the cheesy thing...

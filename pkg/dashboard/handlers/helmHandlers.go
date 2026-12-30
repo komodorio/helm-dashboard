@@ -574,7 +574,12 @@ func (h *HelmHandler) RepoDelete(c *gin.Context) {
 func (h *HelmHandler) handleGetSection(rel *objects.Release, section string, rDiff *objects.Release, flag bool) (string, error) {
 	sections := map[string]objects.SectionFn{
 		"manifests": func(qp *release.Release, b bool) (string, error) { return qp.Manifest, nil },
-		"notes":     func(qp *release.Release, b bool) (string, error) { return qp.Info.Notes, nil },
+		"notes": func(qp *release.Release, b bool) (string, error) {
+			if qp.Info == nil {
+				return "", nil
+			}
+			return qp.Info.Notes, nil
+		},
 		"values": func(qp *release.Release, b bool) (string, error) {
 			allVals := qp.Config
 
