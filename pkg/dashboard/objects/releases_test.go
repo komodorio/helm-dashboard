@@ -292,3 +292,39 @@ func TestUpgradeWithoutChartKeepsFiles(t *testing.T) {
 	assert.Assert(t, strings.Contains(res.Manifest, "app.conf: port=8080"), res.Manifest)
 	assert.Equal(t, len(res.Chart.Files), 1)
 }
+
+func TestUpgradeWithoutChartSkipsDisabledDependencies(t *testing.T) {
+	fakeKubeClient = &kubefake.PrintingKubeClient{Out: io.Discard}
+	fakeStorage = storage.Init(driver.NewMemory())
+	// Helm removes a disabled dependency from the metadata, but keeps requirements.yaml in Files
+	err := fakeStorage.Create(&release.Release{
+		Name:      "app",
+		Namespace: "default",
+		Version:   1,
+		Info:      &release.Info{Status: release.StatusDeployed},
+		Chart: &chart.Chart{
+			Metadata:  &chart.Metadata{APIVersion: "v1", Name: "app", Version: "0.1.0"},
+			Templates: []*chart.File{{Name: "templates/cm.yaml", Data: []byte("kind: ConfigMap\n")}},
+			Files: []*chart.File{
+				{Name: "requirements.yaml", Data: []byte("dependencies:\n- name: db\n  version: 1.0.0\n  repository: http://127.0.0.1:1\n  condition: db.enabled\n")},
+				{Name: "requirements.lock", Data: []byte("dependencies:\n- name: db\n  version: 1.0.0\n  repository: http://127.0.0.1:1\n")},
+			},
+		},
+	})
+	assert.NilError(t, err)
+
+	hc := func(ns string) (*action.Configuration, error) {
+		return &action.Configuration{
+			KubeClient:   fakeKubeClient,
+			Releases:     fakeStorage,
+			Capabilities: chartutil.DefaultCapabilities,
+			Log:          t.Logf,
+		}, nil
+	}
+	releases := &Releases{HelmConfig: hc, Settings: cli.New()}
+	rel, err := releases.ByName("default", "app")
+	assert.NilError(t, err)
+
+	_, err = rel.Upgrade("", "", false, false, map[string]interface{}{"db": map[string]interface{}{"enabled": false}})
+	assert.NilError(t, err)
+}
