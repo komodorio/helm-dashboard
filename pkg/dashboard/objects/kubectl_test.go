@@ -3,8 +3,6 @@ package objects
 import (
 	"testing"
 
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	testapiv1 "k8s.io/apimachinery/pkg/apis/testapigroup/v1"
 )
 
@@ -104,47 +102,4 @@ func findCondition(conditions []testapiv1.CarpCondition, condType string) *testa
 		}
 	}
 	return nil
-}
-
-func TestMapReleaseSecretNamespaces(t *testing.T) {
-	secrets := []corev1.Secret{
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "sh.helm.release.v1.educates-contour.v1",
-				Namespace: "educates",
-				Labels:    map[string]string{"owner": "helm", "name": "educates-contour", "version": "1"},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "sh.helm.release.v1.redis.v2",
-				Namespace: "team-a",
-				Labels:    map[string]string{"owner": "helm", "name": "redis", "version": "2"},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "sh.helm.release.v1.redis.v1",
-				Namespace: "team-b",
-				Labels:    map[string]string{"owner": "helm", "name": "redis", "version": "1"},
-			},
-		},
-		{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "not-a-release",
-				Namespace: "default",
-			},
-		},
-	}
-
-	got := MapReleaseSecretNamespaces(secrets)
-	want := map[string]string{
-		"educates-contour": "educates",
-		"redis":            "team-a",
-	}
-	for name, ns := range want {
-		if got[name] != ns {
-			t.Errorf("release %q: got storage namespace %q, want %q", name, got[name], ns)
-		}
-	}
 }

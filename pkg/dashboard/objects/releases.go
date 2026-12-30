@@ -69,24 +69,8 @@ func (a *Releases) List() ([]*Release, error) {
 			return nil, errorx.Decorate(err, "failed to get list of releases")
 		}
 
-		var secretStorage map[string]string
-		if a.K8s != nil {
-			mapped, mapErr := a.K8s.GetReleaseSecretNamespaceMap()
-			if mapErr != nil {
-				log.Warnf("Failed to map helm release secrets to storage namespaces: %v", mapErr)
-			} else {
-				secretStorage = mapped
-			}
-		}
-
 		for _, r := range rels {
-			storageNS := r.Namespace
-			if secretStorage != nil {
-				if sns, ok := secretStorage[r.Name]; ok {
-					storageNS = sns
-				}
-			}
-			releases = append(releases, NewRelease(a.HelmConfig, r, a.Settings, storageNS))
+			releases = append(releases, NewRelease(a.HelmConfig, r, a.Settings, r.Namespace))
 		}
 		sortReleases(releases)
 		return releases, nil
@@ -454,10 +438,7 @@ func (r *Release) Upgrade(repoChart string, version string, justTemplate bool, f
 	cmd := action.NewUpgrade(hc)
 	cmd.MaxHistory = r.Settings.MaxHistory
 
-	cmd.Namespace = r.Orig.Namespace
-	if cmd.Namespace == "" {
-		cmd.Namespace = r.Settings.Namespace()
-	}
+	cmd.Namespace = r.Settings.Namespace()
 	cmd.Version = version
 
 	cmd.DryRun = justTemplate
