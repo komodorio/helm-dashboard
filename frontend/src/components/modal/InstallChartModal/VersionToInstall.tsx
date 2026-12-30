@@ -40,7 +40,14 @@ export const VersionToInstall: FC<{
     urls: string[];
   }) => void;
   showCurrentVersion: boolean;
-}> = ({ versions, onSelectVersion, showCurrentVersion, initialVersion }) => {
+  label?: string;
+}> = ({
+  versions,
+  onSelectVersion,
+  showCurrentVersion,
+  initialVersion,
+  label = "Version to install",
+}) => {
   const chartVersion = useMemo(
     () => versions.find(({ isChartVersion }) => isChartVersion)?.version,
     [versions]
@@ -80,7 +87,7 @@ export const VersionToInstall: FC<{
     <div className="flex items-center gap-2 text-xl">
       {versions?.length && (selectedOption || initOpt) ? (
         <>
-          Version to install:{" "}
+          {label}:{" "}
           <Select
             className="basic-single min-w-[272px] cursor-pointer"
             classNamePrefix="select"
