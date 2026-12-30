@@ -436,6 +436,11 @@ func (h *HelmHandler) RunTests(c *gin.Context) {
 	}
 
 	out, err := rel.RunTests()
+	if err != nil && out != "" {
+		// Not through the error handler: it escapes the quotes in the logs
+		c.String(http.StatusInternalServerError, "%s\n\n%s", err, out)
+		return
+	}
 	if err != nil {
 		_ = c.AbortWithError(http.StatusInternalServerError, err)
 		return

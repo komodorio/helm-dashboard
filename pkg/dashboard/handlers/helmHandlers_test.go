@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,6 +25,7 @@ import (
 	"helm.sh/helm/v3/pkg/storage"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	helmtime "helm.sh/helm/v3/pkg/time"
+	"k8s.io/cli-runtime/pkg/genericclioptions"
 )
 
 func TestRepoLatestVerArtifactHub(t *testing.T) {
@@ -423,5 +426,71 @@ func TestRevisionRequestsReadHistoryOnce(t *testing.T) {
 	add(4, "fourth\n")
 	if got := get("demo/manifests", http.StatusOK); got != "fourth\n" {
 		t.Errorf("expected new revision, got %q", got)
+	}
+}
+
+func TestRunTestsReturnsTheLogsOfAFailedTest(t *testing.T) {
+	const podLog = "expected \"200\"\ngot \"502\"\n"
+	hasLog := true
+	cluster := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !hasLog || r.URL.Path != "/api/v1/namespaces/default/pods/smoke/log" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.WriteString(w, podLog)
+	}))
+	defer cluster.Close()
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "none"))
+	flags := genericclioptions.NewConfigFlags(false)
+	flags.APIServer = &cluster.URL
+
+	kubeClient := &kubefake.FailingKubeClient{PrintingKubeClient: kubefake.PrintingKubeClient{Out: io.Discard}}
+	config := &action.Configuration{
+		RESTClientGetter: flags,
+		KubeClient:       kubeClient,
+		Releases:         storage.Init(driver.NewMemory()),
+		Log:              t.Logf,
+	}
+	if err := config.Releases.Create(&release.Release{
+		Name: "rel", Namespace: "default", Version: 1,
+		Info:  &release.Info{Status: release.StatusDeployed},
+		Chart: &chart.Chart{Metadata: &chart.Metadata{Name: "demo", Version: "0.1.0"}},
+		Hooks: []*release.Hook{{
+			Name: "smoke", Kind: "Pod", Events: []release.HookEvent{release.HookTest},
+			Manifest: "apiVersion: v1\nkind: Pod\nmetadata:\n  name: smoke\n",
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app := &objects.Application{Releases: &objects.Releases{
+		Namespaces: []string{"default"},
+		Settings:   cli.New(),
+		HelmConfig: func(string) (*action.Configuration, error) { return config, nil },
+	}}
+	runTests := func() (int, string, []*gin.Error) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+		c.Params = gin.Params{{Key: "ns", Value: "default"}, {Key: "name", Value: "rel"}}
+		c.Set(APP, app)
+		(&HelmHandler{Contexted: &Contexted{}}).RunTests(c)
+		return w.Code, w.Body.String(), c.Errors
+	}
+
+	logs := "POD LOGS: smoke\n" + podLog + "\n"
+	if code, body, _ := runTests(); code != http.StatusOK || body != logs {
+		t.Errorf("passed test: got %d %q, want 200 %q", code, body, logs)
+	}
+
+	kubeClient.WatchUntilReadyError = errors.New("pod smoke failed")
+	code, body, _ := runTests()
+	if code != http.StatusInternalServerError || !strings.Contains(body, "pod smoke failed") || !strings.HasSuffix(body, "\n\n"+logs) {
+		t.Errorf("failed test: got %d %q, want 500 with the error and %q", code, body, logs)
+	}
+
+	// Without logs, such as when the image can't be pulled, the error remains
+	hasLog = false
+	if code, body, errs := runTests(); code != http.StatusInternalServerError || body != "" || len(errs) != 1 || !strings.Contains(errs[0].Error(), "pod smoke failed") {
+		t.Errorf("failed test without logs: got %d %q, errors %v", code, body, errs)
 	}
 }
