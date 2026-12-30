@@ -278,6 +278,7 @@ export const InstallReleaseChartModal = ({
             initialVersion={selectedVersionData}
             onSelectVersion={setSelectedVersionData}
             showCurrentVersion
+            label={comparing ? "Compare with" : undefined}
           />
           {!comparing && (
             <button

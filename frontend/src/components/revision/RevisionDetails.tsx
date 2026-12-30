@@ -221,12 +221,22 @@ const RevisionDetails = ({
                 Add repository for it: {latestVerData[0].repository}
               </span>
             ) : (
-              <span
-                onClick={() => void refetchLatestVersion()}
-                className="cursor-pointer text-xs underline"
-              >
-                Check for new version
-              </span>
+              <div className="flex justify-between gap-3 text-xs">
+                {isLatest && canUpgrade && latestVerData?.[0]?.repository && (
+                  <span
+                    onClick={() => setModalMode("compare")}
+                    className="cursor-pointer underline"
+                  >
+                    Compare
+                  </span>
+                )}
+                <span
+                  onClick={() => void refetchLatestVersion()}
+                  className="cursor-pointer underline"
+                >
+                  Check for new version
+                </span>
+              </div>
             )}
           </div>
 
@@ -305,17 +315,6 @@ const RevisionDetails = ({
       >
         {release.description}
       </span>
-      {isLatest &&
-        canUpgrade &&
-        latestVerData?.[0]?.repository &&
-        !latestVerData[0].isSuggestedRepo && (
-          <Button
-            className="self-start text-sm font-semibold"
-            onClick={() => setModalMode("compare")}
-          >
-            Compare newer versions
-          </Button>
-        )}
       {modalMode && (
         <InstallReleaseChartModal
           isOpen

@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { AppContextProvider } from "../../context/AppContext";
 import Revision from "../../pages/Revision";
 
-const compare = "Compare newer versions";
+const compare = /^Compare$/;
 const diff = (version: string) =>
   `--- a/demo.yaml\n+++ b/demo.yaml\n@@ -1 +1 @@\n-image: installed\n+image: ${version}\n`;
 
@@ -121,7 +121,10 @@ describe("Compare newer versions", () => {
 
   it("previews with installed values and closes without applying", () => {
     const requests = renderRevision();
+    cy.contains("Check for new version");
     cy.contains(compare).click();
+    cy.contains("Compare with:");
+    cy.contains("Version to install:").should("not.exist");
     cy.get("#portal .d2h-wrapper").should("contain", "1.2.0");
     cy.contains("Confirm").should("not.exist");
     cy.contains("Force upgrade").should("not.exist");
@@ -147,6 +150,7 @@ describe("Compare newer versions", () => {
     cy.contains("stable @ 1.1.0").click();
     cy.get("#portal .d2h-wrapper").should("contain", "1.1.0");
     cy.contains("Continue to upgrade").click();
+    cy.contains("Version to install:");
     cy.get(".select__single-value").should("contain", "1.1.0");
     cy.then(() =>
       expect(requests.every((r) => r.preview === "true")).to.equal(true)
@@ -163,6 +167,7 @@ describe("Compare newer versions", () => {
   it("keeps revision comparisons available when up to date", () => {
     renderRevision(2, "1.0.0");
     cy.contains("Reconfigure");
+    cy.contains("Check for new version");
     cy.contains(compare).should("not.exist");
     cy.contains("Diff with previous").click();
     cy.get(".d2h-wrapper").should("contain", "historical");
