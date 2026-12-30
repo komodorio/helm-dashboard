@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -518,7 +519,13 @@ func (r *Release) restoreChart() (string, error) {
 	}
 
 	// if possible, overwrite files with better alternatives
-	for _, f := range append(r.Orig.Chart.Raw, r.Orig.Chart.Templates...) {
+	// the release does not keep Raw, so Files has to bring back what templates read with .Files
+	for _, f := range slices.Concat(r.Orig.Chart.Raw, r.Orig.Chart.Templates, r.Orig.Chart.Files) {
+		// v1 charts: Chart.yaml already lists the enabled dependencies, these files list the disabled ones too
+		if f.Name == "requirements.yaml" || f.Name == "requirements.lock" {
+			continue
+		}
+
 		fname := path.Join(dir, f.Name)
 		log.Debugf("Restoring file: %s", fname)
 		err := os.MkdirAll(path.Dir(fname), 0755)
