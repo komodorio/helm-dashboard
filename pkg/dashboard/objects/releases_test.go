@@ -1,12 +1,20 @@
 package objects
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
 	"gotest.tools/v3/assert"
 	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/chart"
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/cli"
 	kubefake "helm.sh/helm/v3/pkg/kube/fake"
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage"
@@ -248,4 +256,115 @@ func TestExtractConfigMapStorageNamespaces(t *testing.T) {
 
 	res := ExtractConfigMapStorageNamespaces(cms)
 	assert.DeepEqual(t, res, []string{"production", "staging"})
+}
+
+func TestByNameHelmConfigErrorIncludesNamespace(t *testing.T) {
+	wantErr := errors.New("config unavailable")
+	releases := &Releases{
+		HelmConfig: func(ns string) (*action.Configuration, error) {
+			return nil, wantErr
+		},
+	}
+
+	_, err := releases.ByName("lookup-ns", "demo")
+	if err == nil {
+		t.Fatal("expected error when helm config getter fails")
+	}
+	if !strings.Contains(err.Error(), "lookup-ns") {
+		t.Fatalf("error %q does not include lookup namespace", err.Error())
+	}
+}
+
+func TestUpgradeUsesReleaseNamespace(t *testing.T) {
+	chartDir := filepath.Join(t.TempDir(), "app")
+	assert.NilError(t, os.MkdirAll(filepath.Join(chartDir, "templates"), 0755))
+	assert.NilError(t, os.WriteFile(filepath.Join(chartDir, "Chart.yaml"), []byte(`apiVersion: v2
+name: app
+version: 0.1.0
+type: application
+`), 0600))
+	assert.NilError(t, os.WriteFile(filepath.Join(chartDir, "templates", "cm.yaml"), []byte("kind: ConfigMap\n"), 0600))
+	loaded, err := loader.Load(chartDir)
+	assert.NilError(t, err)
+
+	fakeKubeClient = &kubefake.PrintingKubeClient{}
+	fakeStorage = storage.Init(driver.NewMemory())
+	assert.NilError(t, fakeStorage.Create(&release.Release{
+		Name:      "app",
+		Namespace: "deploy-ns",
+		Version:   1,
+		Info:      &release.Info{Status: release.StatusDeployed},
+		Chart:     loaded,
+	}))
+
+	hc := func(ns string) (*action.Configuration, error) {
+		return &action.Configuration{
+			KubeClient:   fakeKubeClient,
+			Releases:     fakeStorage,
+			Capabilities: chartutil.DefaultCapabilities,
+			Log:          t.Logf,
+		}, nil
+	}
+	settings := cli.New()
+	settings.SetNamespace("wrong-default")
+	rel, err := (&Releases{HelmConfig: hc, Settings: settings}).ByName("deploy-ns", "app")
+	assert.NilError(t, err)
+
+	upgraded, err := rel.Upgrade(chartDir, "", true, false, map[string]interface{}{"replicas": 2})
+	assert.NilError(t, err)
+	if upgraded.Namespace != "deploy-ns" {
+		t.Fatalf("upgrade namespace %q, want deploy-ns", upgraded.Namespace)
+	}
+}
+
+func TestMapReleaseSecretNamespacesPicksLatestRevisionNamespace(t *testing.T) {
+	m := MapReleaseSecretNamespaces([]corev1.Secret{
+		{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "storage-a",
+				Labels:    map[string]string{"owner": "helm", "name": "demo", "version": "1"},
+			},
+		},
+		{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: "storage-b",
+				Labels:    map[string]string{"owner": "helm", "name": "demo", "version": "3"},
+			},
+		},
+	})
+	if m["demo"] != "storage-b" {
+		t.Fatalf("expected storage-b, got %q", m["demo"])
+	}
+}
+
+func TestRestoreChartRequiresChart(t *testing.T) {
+	rel := NewRelease(fakeHelmNSConfigGetter, &release.Release{
+		Name:      "broken",
+		Namespace: "default",
+		Chart:     nil,
+	}, cli.New(), "default")
+
+	_, err := rel.Upgrade("", "", true, false, nil)
+	if err == nil {
+		t.Fatal("expected error when chart cannot be restored")
+	}
+	if !strings.Contains(err.Error(), "failed to revive chart") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestRestoreChartNilMetadata(t *testing.T) {
+	rel := NewRelease(fakeHelmNSConfigGetter, &release.Release{
+		Name:      "broken",
+		Namespace: "default",
+		Chart: &chart.Chart{
+			Metadata: nil,
+			Values:   map[string]interface{}{},
+		},
+	}, cli.New(), "default")
+
+	_, err := rel.restoreChart()
+	if err == nil {
+		t.Fatal("expected error when chart metadata is missing")
+	}
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/joomcode/errorx"
@@ -127,6 +129,56 @@ func ExtractConfigMapStorageNamespaces(cms []corev1.ConfigMap) []string {
 	}
 	sort.Strings(res)
 	return res
+}
+
+// MapReleaseSecretNamespaces maps each helm release name to the namespace that stores its latest secret revision.
+func MapReleaseSecretNamespaces(secrets []corev1.Secret) map[string]string {
+	type entry struct {
+		ns  string
+		ver int
+	}
+	best := make(map[string]entry)
+	for _, s := range secrets {
+		if s.Labels["owner"] != "helm" {
+			continue
+		}
+		name := s.Labels["name"]
+		if name == "" {
+			continue
+		}
+		ver, _ := strconv.Atoi(s.Labels["version"])
+		if cur, ok := best[name]; !ok || ver > cur.ver {
+			best[name] = entry{ns: s.Namespace, ver: ver}
+		}
+	}
+	out := make(map[string]string, len(best))
+	for name, e := range best {
+		out[name] = e.ns
+	}
+	return out
+}
+
+func (k *K8s) GetReleaseSecretNamespaceMap() (map[string]string, error) {
+	if k == nil || k.Factory == nil {
+		return nil, errors.New("k8s factory not initialized")
+	}
+
+	driver := strings.ToLower(strings.TrimSpace(os.Getenv("HELM_DRIVER")))
+	if driver != "" && driver != "secret" && driver != "secrets" {
+		return nil, nil
+	}
+
+	clientset, err := k.Factory.KubernetesClientSet()
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to get KubernetesClientSet")
+	}
+	secrets, err := clientset.CoreV1().Secrets("").List(context.Background(), metav1.ListOptions{
+		LabelSelector: "owner=helm",
+	})
+	if err != nil {
+		return nil, errors.Wrap(err, "failed to list release secrets")
+	}
+	return MapReleaseSecretNamespaces(secrets.Items), nil
 }
 
 func (k *K8s) GetReleaseStorageNamespaces(driver string) ([]string, error) {

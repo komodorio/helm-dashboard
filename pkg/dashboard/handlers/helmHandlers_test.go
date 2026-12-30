@@ -256,6 +256,18 @@ func TestHReleaseToJSON_StorageNamespace(t *testing.T) {
 	}
 }
 
+func TestHandleGetSectionNotesWithoutInfo(t *testing.T) {
+	h := &HelmHandler{}
+	rel := objects.NewRelease(nil, &release.Release{Name: "demo", Info: nil}, nil, "default")
+	got, err := h.handleGetSection(rel, "notes", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("expected empty notes, got %q", got)
+	}
+}
+
 func TestHReleaseToHistElem(t *testing.T) {
 	now := helmtime.Time{Time: time.Now()}
 
