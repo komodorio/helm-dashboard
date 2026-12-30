@@ -95,7 +95,7 @@ const RevisionDetails = ({
   const tab = searchParams.get("tab");
   const selectedTab =
     revisionTabs.find((t) => t.value === tab) || revisionTabs[0];
-  const [isReconfigureModalOpen, setIsReconfigureModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<"compare" | "configure">();
 
   const {
     data: latestVerData,
@@ -190,7 +190,7 @@ const RevisionDetails = ({
           <div className="flex flex-col">
             <Button
               className="flex min-w-[150px] items-center justify-center gap-2 text-sm font-semibold disabled:bg-gray-200"
-              onClick={() => setIsReconfigureModalOpen(true)}
+              onClick={() => setModalMode("configure")}
               disabled={isLoadingLatestVersion || isRefetchingLatestVersion}
             >
               {isLoadingLatestVersion || isRefetchingLatestVersion ? (
@@ -211,19 +211,6 @@ const RevisionDetails = ({
               )}
             </Button>
 
-            {isReconfigureModalOpen && (
-              <InstallReleaseChartModal
-                isOpen={isReconfigureModalOpen}
-                chartName={release.chart_name}
-                currentlyInstalledChartVersion={installedRevision.chart_ver}
-                latestVersion={latestVerData?.[0]?.version}
-                isUpgrade={canUpgrade}
-                onClose={() => {
-                  setIsReconfigureModalOpen(false);
-                }}
-                latestRevision={latestRevision}
-              />
-            )}
             {latestVerData?.[0]?.isSuggestedRepo ? (
               <span
                 onClick={() => {
@@ -318,6 +305,29 @@ const RevisionDetails = ({
       >
         {release.description}
       </span>
+      {isLatest &&
+        canUpgrade &&
+        latestVerData?.[0]?.repository &&
+        !latestVerData[0].isSuggestedRepo && (
+          <Button
+            className="self-start text-sm font-semibold"
+            onClick={() => setModalMode("compare")}
+          >
+            Compare newer versions
+          </Button>
+        )}
+      {modalMode && (
+        <InstallReleaseChartModal
+          isOpen
+          chartName={release.chart_name}
+          currentlyInstalledChartVersion={installedRevision.chart_ver}
+          latestVersion={latestVerData?.[0]?.version}
+          isUpgrade={canUpgrade}
+          comparisonMode={modalMode === "compare"}
+          onClose={() => setModalMode(undefined)}
+          latestRevision={latestRevision}
+        />
+      )}
       <Tabs tabs={revisionTabs} selectedTab={selectedTab} />
     </div>
   );

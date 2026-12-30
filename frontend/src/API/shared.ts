@@ -64,6 +64,6 @@ export const useDiffData = ({
 
       return diff;
     },
-    enabled: Boolean(selectedVerData),
+    enabled: selectedVerData?.manifest !== undefined,
   });
 };

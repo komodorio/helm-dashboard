@@ -1,18 +1,10 @@
 import { useMutation } from "@tanstack/react-query";
-import {
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useState,
-  lazy,
-  Suspense,
-} from "react";
+import { useMemo, useState, lazy, Suspense } from "react";
 import { useParams } from "react-router";
 
 import { BsPencil, BsX } from "react-icons/bs";
 
 import apiService from "../../../API/apiService";
-import type { LatestChartVersion } from "../../../API/interfaces";
 import {
   type VersionData,
   useChartReleaseValues,
@@ -25,7 +17,7 @@ import { useDiffData } from "../../../API/shared";
 import type { InstallChartModalProps } from "../../../data/types";
 import useCustomSearchParams from "../../../hooks/useCustomSearchParams";
 import useNavigateWithSearchParams from "../../../hooks/useNavigateWithSearchParams";
-import { isNoneEmptyArray } from "../../../utils";
+import { isNewerVersion, isNoneEmptyArray } from "../../../utils";
 import Spinner from "../../Spinner";
 import Modal, { ModalButtonStyle } from "../Modal";
 import { GeneralDetails } from "./GeneralDetails";
@@ -43,7 +35,9 @@ export const InstallReleaseChartModal = ({
   currentlyInstalledChartVersion,
   isUpgrade = false,
   latestRevision,
-}: InstallChartModalProps) => {
+  comparisonMode = false,
+}: InstallChartModalProps & { comparisonMode?: boolean }) => {
+  const [comparing, setComparing] = useState(comparisonMode);
   const navigate = useNavigateWithSearchParams();
   const [userValues, setUserValues] = useState<string>("");
   const [installError, setInstallError] = useState("");
@@ -62,33 +56,27 @@ export const InstallReleaseChartModal = ({
   const {
     error: versionsError,
     data: _versions = [],
-    isSuccess,
     isLoading: isLoadingVersions,
   } = useGetVersions(chartName);
 
-  const [selectedVersionData, setSelectedVersionData] = useState<VersionData>();
-
-  const [versions, setVersions] = useState<
-    Array<LatestChartVersion & { isChartVersion: boolean }>
-  >([]);
-
-  const onSuccess = useEffectEvent(() => {
-    const empty = { version: "", repository: "", urls: [] };
-    setSelectedVersionData(_versions[0] ?? empty);
-    setVersions(
-      _versions?.map((v) => ({
-        ...v,
-        isChartVersion: v.version === currentlyInstalledChartVersion,
-      }))
-    );
-  });
-
-  useEffect(() => {
-    if (isSuccess && _versions.length) {
-      onSuccess();
-    }
-  }, [isSuccess, _versions]);
-
+  const [selection, setSelectedVersionData] = useState<VersionData>();
+  const versions = useMemo(
+    () =>
+      _versions
+        .filter(
+          (v) =>
+            !comparing ||
+            (v.repository &&
+              currentlyInstalledChartVersion &&
+              isNewerVersion(currentlyInstalledChartVersion, v.version))
+        )
+        .map((v) => ({
+          ...v,
+          isChartVersion: v.version === currentlyInstalledChartVersion,
+        })),
+    [_versions, comparing, currentlyInstalledChartVersion]
+  );
+  const selectedVersionData = selection ?? versions[0];
   const selectedVersion = selectedVersionData?.version || "";
   const selectedRepo = selectedVersionData?.repository || "";
 
@@ -112,25 +100,33 @@ export const InstallReleaseChartModal = ({
   });
 
   // The user defined values (if any we're set)
-  const { data: releaseValues = "", isLoading: loadingReleaseValues } =
-    useChartReleaseValues({
-      namespace,
-      release: String(releaseName),
-      revision: latestRevision ? latestRevision : undefined,
-      context: selectedCluster,
-    });
+  const {
+    data: releaseValues = "",
+    isLoading: loadingReleaseValues,
+    error: valuesError,
+  } = useChartReleaseValues({
+    namespace,
+    release: String(releaseName),
+    revision: latestRevision ? latestRevision : undefined,
+    context: selectedCluster,
+  });
 
   // This hold the selected version manifest, we use it for the diff
-  const { data: selectedVerData = {}, error: selectedVerDataError } =
-    useVersionData({
-      version: selectedVersion,
-      userValues,
-      chartAddress,
-      releaseValues,
-      namespace,
-      releaseName,
-      context: selectedCluster,
-    });
+  const {
+    data: selectedVerData = {},
+    isLoading: loadingPreview,
+    error: selectedVerDataError,
+  } = useVersionData({
+    enabled:
+      !comparing || (!!chartAddress && !loadingReleaseValues && !valuesError),
+    version: selectedVersion,
+    userValues,
+    chartAddress,
+    releaseValues,
+    namespace,
+    releaseName,
+    context: selectedCluster,
+  });
 
   const { data: currentVerManifest, error: currentVerManifestError } =
     useGetReleaseManifest({
@@ -163,6 +159,8 @@ export const InstallReleaseChartModal = ({
       chartAddress,
     ],
     mutationFn: async () => {
+      if (comparing)
+        throw new Error("Confirm the upgrade before applying changes");
       setInstallError("");
       const formData = new FormData();
       formData.append("preview", "false");
@@ -202,6 +200,13 @@ export const InstallReleaseChartModal = ({
     },
   });
 
+  const noNewerVersions =
+    comparing &&
+    !isLoadingVersions &&
+    !isNoneEmptyArray(versions) &&
+    !versionsError &&
+    !valuesError;
+
   return (
     <Modal
       isOpen={isOpen}
@@ -211,15 +216,19 @@ export const InstallReleaseChartModal = ({
         onClose();
       }}
       title={
-        <InstallUpgradeTitle
-          isUpgrade={isUpgrade}
-          releaseValues={isUpgrade || !!releaseValues}
-          chartName={chartName}
-        />
+        comparing ? (
+          `Compare ${chartName} ${currentlyInstalledChartVersion} with newer versions`
+        ) : (
+          <InstallUpgradeTitle
+            isUpgrade={isUpgrade}
+            releaseValues={isUpgrade || !!releaseValues}
+            chartName={chartName}
+          />
+        )
       }
       containerClassNames="w-full text-2xl h-2/3"
       bottomContent={
-        isUpgrade ? (
+        isUpgrade && !comparing ? (
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
@@ -230,18 +239,35 @@ export const InstallReleaseChartModal = ({
           </label>
         ) : undefined
       }
-      actions={[
-        {
-          id: "1",
-          callback: setReleaseVersionMutation.mutate,
-          variant: ModalButtonStyle.info,
-          isLoading: setReleaseVersionMutation.isPending,
-          disabled:
-            loadingReleaseValues ||
-            isLoadingDiff ||
-            setReleaseVersionMutation.isPending,
-        },
-      ]}
+      actions={
+        comparing
+          ? [
+              { id: "close", text: "Close", callback: onClose },
+              {
+                id: "continue",
+                text: "Continue to upgrade",
+                variant: ModalButtonStyle.info,
+                disabled:
+                  !chartAddress || loadingReleaseValues || !!valuesError,
+                callback: () => {
+                  setSelectedVersionData(selectedVersionData);
+                  setComparing(false);
+                },
+              },
+            ]
+          : [
+              {
+                id: "1",
+                callback: setReleaseVersionMutation.mutate,
+                variant: ModalButtonStyle.info,
+                isLoading: setReleaseVersionMutation.isPending,
+                disabled:
+                  loadingReleaseValues ||
+                  isLoadingDiff ||
+                  setReleaseVersionMutation.isPending,
+              },
+            ]
+      }
     >
       {isLoadingVersions ? (
         <Spinner />
@@ -253,15 +279,19 @@ export const InstallReleaseChartModal = ({
             onSelectVersion={setSelectedVersionData}
             showCurrentVersion
           />
-          <button
-            type="button"
-            className="cursor-pointer p-1 text-gray-400 hover:text-gray-600"
-            title="Switch to URL"
-            onClick={() => setUseURLMode(true)}
-          >
-            <BsPencil className="text-lg" />
-          </button>
+          {!comparing && (
+            <button
+              type="button"
+              className="cursor-pointer p-1 text-gray-400 hover:text-gray-600"
+              title="Switch to URL"
+              onClick={() => setUseURLMode(true)}
+            >
+              <BsPencil className="text-lg" />
+            </button>
+          )}
         </div>
+      ) : comparing ? (
+        <p>No newer chart versions available.</p>
       ) : (
         <div className="flex items-end gap-2">
           <div className="flex-1">
@@ -289,36 +319,47 @@ export const InstallReleaseChartModal = ({
         </div>
       )}
 
-      <GeneralDetails
-        releaseName={releaseName}
-        disabled
-        namespace={namespace ? namespace : filteredNamespace}
-        onReleaseNameInput={setReleaseName}
-        onNamespaceInput={setNamespace}
-      />
+      {!comparing && (
+        <>
+          <GeneralDetails
+            releaseName={releaseName}
+            disabled
+            namespace={namespace ? namespace : filteredNamespace}
+            onReleaseNameInput={setReleaseName}
+            onNamespaceInput={setNamespace}
+          />
 
-      <Suspense fallback={<Spinner />}>
-        <DefinedValues
-          initialValue={releaseValues}
-          onUserValuesChange={(values: string) => setUserValues(values)}
-          chartValues={chartValues}
-          loading={loadingReleaseValues}
-        />
-      </Suspense>
+          <Suspense fallback={<Spinner />}>
+            <DefinedValues
+              initialValue={releaseValues}
+              onUserValuesChange={(values: string) => setUserValues(values)}
+              chartValues={chartValues}
+              loading={loadingReleaseValues}
+            />
+          </Suspense>
+        </>
+      )}
 
-      <Suspense fallback={<Spinner />}>
-        <ManifestDiff
-          diff={diffData as string}
-          isLoading={isLoadingDiff}
-          error={
-            (currentVerManifestError as unknown as string) || // TODO fix it
-            (selectedVerDataError as unknown as string) ||
-            (diffError as unknown as string) ||
-            installError ||
-            (versionsError as unknown as string)
-          }
-        />
-      </Suspense>
+      {!noNewerVersions && (
+        <Suspense fallback={<Spinner />}>
+          <ManifestDiff
+            diff={diffData as string}
+            isLoading={
+              isLoadingDiff ||
+              (comparing &&
+                (isLoadingVersions || loadingReleaseValues || loadingPreview))
+            }
+            error={
+              (comparing && valuesError?.message) ||
+              (currentVerManifestError as unknown as string) || // TODO fix it
+              (selectedVerDataError as unknown as string) ||
+              (diffError as unknown as string) ||
+              installError ||
+              (versionsError as unknown as string)
+            }
+          />
+        </Suspense>
+      )}
     </Modal>
   );
 };
