@@ -7,6 +7,7 @@ import (
 	"path"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/joomcode/errorx"
 	"github.com/pkg/errors"
@@ -24,6 +25,10 @@ import (
 	"helm.sh/helm/v3/pkg/storage/driver"
 	v1 "k8s.io/apimachinery/pkg/apis/testapigroup/v1"
 )
+
+// operationTimeout limits how long Helm waits for each hook. It is the default of the --timeout flag of the helm command,
+// without a timeout Helm waits forever.
+const operationTimeout = 5 * time.Minute
 
 type Releases struct {
 	Namespaces []string
@@ -149,9 +154,6 @@ func (a *Releases) ByName(namespace string, name string) (*Release, error) {
 }
 
 func (a *Releases) Install(namespace string, name string, repoChart string, version string, justTemplate bool, values map[string]interface{}) (*release.Release, error) {
-	a.mx.Lock()
-	defer a.mx.Unlock()
-
 	if namespace == "" {
 		namespace = a.Settings.Namespace()
 	}
@@ -167,6 +169,7 @@ func (a *Releases) Install(namespace string, name string, repoChart string, vers
 	cmd.CreateNamespace = true
 	cmd.Namespace = namespace
 	cmd.Version = version
+	cmd.Timeout = operationTimeout
 
 	cmd.DryRun = justTemplate
 	if cmd.DryRun {
@@ -315,6 +318,7 @@ func (r *Release) Uninstall() error {
 	}
 
 	client := action.NewUninstall(hc)
+	client.Timeout = operationTimeout
 	_, err = client.Run(r.Orig.Name)
 	if err != nil {
 		return errorx.Decorate(err, "failed to uninstall release")
@@ -333,6 +337,7 @@ func (r *Release) Rollback(toRevision int) error {
 
 	client := action.NewRollback(hc)
 	client.Version = toRevision
+	client.Timeout = operationTimeout
 	err = client.Run(r.Orig.Name)
 	if err != nil {
 		return errorx.Decorate(err, "failed to rollback the release")
@@ -353,6 +358,7 @@ func (r *Release) RunTests() (string, error) {
 
 	client := action.NewReleaseTesting(hc)
 	client.Namespace = storageNS
+	client.Timeout = operationTimeout
 
 	rel, err := client.Run(r.Orig.Name)
 	if err != nil {
@@ -440,6 +446,7 @@ func (r *Release) Upgrade(repoChart string, version string, justTemplate bool, f
 
 	cmd.Namespace = r.Settings.Namespace()
 	cmd.Version = version
+	cmd.Timeout = operationTimeout
 
 	cmd.DryRun = justTemplate
 	if cmd.DryRun {
