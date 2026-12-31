@@ -230,8 +230,7 @@ func (k *K8s) GetResourceInfo(kind string, namespace string, name string) (*test
 		return nil, errorx.Decorate(err, "failed to marshal k8s object into JSON")
 	}
 
-	ext := new(extendedCarp)
-	err = json.Unmarshal(data, &ext)
+	ext, err := decodeCarp[extendedCarp](data)
 	if err != nil {
 		return nil, errorx.Decorate(err, "failed to decode k8s object from JSON")
 	}
