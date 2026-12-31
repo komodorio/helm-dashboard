@@ -592,11 +592,12 @@ func (h *HelmHandler) handleGetSection(rel *objects.Release, section string, rDi
 			}
 
 			if len(allVals) > 0 {
-				data, err := yaml.Marshal(allVals)
+				// numbers from the stored release are float64, yaml.v3 would write 1000000 as 1e+06
+				data, err := chartutil.Values(allVals).YAML()
 				if err != nil {
 					return "", errorx.Decorate(err, "failed to serialize values into YAML")
 				}
-				return string(data), nil
+				return data, nil
 			}
 			return "", nil
 		},

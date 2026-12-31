@@ -271,6 +271,32 @@ func TestHandleGetSectionNotesWithoutInfo(t *testing.T) {
 	}
 }
 
+func TestHandleGetSectionValuesKeepsLargeNumbers(t *testing.T) {
+	// Helm stores the release as JSON
+	rel := new(release.Release)
+	err := json.Unmarshal([]byte(`{
+		"config": {"runAsUser": 1000650000},
+		"chart": {"metadata": {"name": "demo"}, "values": {"maxSize": 1000000}}
+	}`), rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := &HelmHandler{}
+	for userDefined, want := range map[bool]string{
+		true:  "runAsUser: 1000650000\n",
+		false: "maxSize: 1000000\nrunAsUser: 1000650000\n",
+	} {
+		got, err := h.handleGetSection(&objects.Release{Orig: rel}, "values", nil, userDefined)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("userDefined=%v: got %q, want %q", userDefined, got, want)
+		}
+	}
+}
+
 func TestHReleaseToHistElem(t *testing.T) {
 	now := helmtime.Time{Time: time.Now()}
 
