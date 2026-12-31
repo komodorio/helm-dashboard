@@ -262,7 +262,7 @@ func (k *K8s) GetResourceInfo(kind string, namespace string, name string) (*test
 // extendedCarp extends Carp to capture numeric status fields from DaemonSet/StatefulSet
 // that are lost during standard Carp unmarshaling.
 type extendedCarp struct {
-	testapiv1.Carp
+	specAgnosticCarp
 	Status extendedCarpStatus `json:"status,omitempty"`
 }
 

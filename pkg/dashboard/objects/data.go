@@ -123,7 +123,7 @@ func ParseManifests(out string) ([]*v1.Carp, error) {
 			return res, err
 		}
 
-		var doc v1.Carp
+		var doc specAgnosticCarp
 		err = json.Unmarshal(jsoned, &doc)
 		if err != nil {
 			return res, err
@@ -134,9 +134,16 @@ func ParseManifests(out string) ([]*v1.Carp, error) {
 			continue
 		}
 
-		res = append(res, &doc)
+		res = append(res, &doc.Carp)
 	}
 	return res, nil
+}
+
+// specAgnosticCarp decodes any k8s resource without its spec. Carp has the spec of a Pod, but a custom
+// resource can use the same field names with other types, like the string in nodeSelector of a Calico IPPool.
+type specAgnosticCarp struct {
+	v1.Carp
+	Spec json.RawMessage `json:"spec,omitempty"`
 }
 
 // ContainerImage represents a container image found in a release manifest.
