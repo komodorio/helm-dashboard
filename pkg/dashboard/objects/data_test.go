@@ -1,6 +1,7 @@
 package objects
 
 import (
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -74,9 +75,6 @@ apiVersion: v1
 kind: Pod
 metadata:
   name: last
-spec:
-  nodeSelector:
-    disk: ssd
 `
 
 	testCases := []struct {
@@ -121,10 +119,8 @@ spec:
 			assert.Equal(t, tt.kind, res[1].Kind)
 			assert.Equal(t, "middle", res[1].Name)
 			assert.Equal(t, "ns", res[1].Namespace)
-			assert.Empty(t, res[1].Spec)
 
 			assert.Equal(t, "last", res[2].Name)
-			assert.Equal(t, map[string]string{"disk": "ssd"}, res[2].Spec.NodeSelector)
 		})
 	}
 }
@@ -142,13 +138,14 @@ func TestParseManifestsInvalid(t *testing.T) {
 	}
 }
 
-func TestDecodeCarpKeepsStatusOfCustomResource(t *testing.T) {
-	res, err := decodeCarp[extendedCarp]([]byte(`{
+func TestExtendedCarpCustomResourceSpec(t *testing.T) {
+	var res extendedCarp
+	err := json.Unmarshal([]byte(`{
 		"kind": "CiliumBGPClusterConfig",
 		"metadata": {"name": "bgp"},
 		"spec": {"nodeSelector": {"matchLabels": {"rack": "rack0"}}},
 		"status": {"conditions": [{"type": "Ready", "status": "False", "reason": "NoPeers"}]}
-	}`))
+	}`), &res)
 	require.NoError(t, err)
 	assert.Equal(t, "bgp", res.Name)
 	require.Len(t, res.Status.Conditions, 1)

@@ -123,7 +123,8 @@ func ParseManifests(out string) ([]*v1.Carp, error) {
 			return res, err
 		}
 
-		doc, err := decodeCarp[v1.Carp](jsoned)
+		var doc specAgnosticCarp
+		err = json.Unmarshal(jsoned, &doc)
 		if err != nil {
 			return res, err
 		}
@@ -133,39 +134,16 @@ func ParseManifests(out string) ([]*v1.Carp, error) {
 			continue
 		}
 
-		res = append(res, doc)
+		res = append(res, &doc.Carp)
 	}
 	return res, nil
 }
 
-// decodeCarp decodes any k8s resource into T, which is Carp or a struct that embeds it.
-// Carp has the spec of a Pod, but a custom resource can use the same field names with other types,
-// like the string in nodeSelector of a Calico IPPool. The spec is left empty for these.
-func decodeCarp[T any](data []byte) (*T, error) {
-	res := new(T)
-	err := json.Unmarshal(data, res)
-
-	var typeErr *json.UnmarshalTypeError
-	if !errors.As(err, &typeErr) {
-		return res, err
-	}
-
-	fields := map[string]json.RawMessage{}
-	if json.Unmarshal(data, &fields) != nil {
-		return nil, err // not a resource at all, the first error tells more
-	}
-	delete(fields, "spec")
-
-	data, err = json.Marshal(fields)
-	if err != nil {
-		return nil, err
-	}
-
-	res = new(T) // the failed attempt has filled some of the fields
-	if err := json.Unmarshal(data, res); err != nil {
-		return nil, err
-	}
-	return res, nil
+// specAgnosticCarp decodes any k8s resource without its spec. Carp has the spec of a Pod, but a custom
+// resource can use the same field names with other types, like the string in nodeSelector of a Calico IPPool.
+type specAgnosticCarp struct {
+	v1.Carp
+	Spec json.RawMessage `json:"spec,omitempty"`
 }
 
 // ContainerImage represents a container image found in a release manifest.

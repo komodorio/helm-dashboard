@@ -230,7 +230,8 @@ func (k *K8s) GetResourceInfo(kind string, namespace string, name string) (*test
 		return nil, errorx.Decorate(err, "failed to marshal k8s object into JSON")
 	}
 
-	ext, err := decodeCarp[extendedCarp](data)
+	ext := new(extendedCarp)
+	err = json.Unmarshal(data, &ext)
 	if err != nil {
 		return nil, errorx.Decorate(err, "failed to decode k8s object from JSON")
 	}
@@ -261,7 +262,7 @@ func (k *K8s) GetResourceInfo(kind string, namespace string, name string) (*test
 // extendedCarp extends Carp to capture numeric status fields from DaemonSet/StatefulSet
 // that are lost during standard Carp unmarshaling.
 type extendedCarp struct {
-	testapiv1.Carp
+	specAgnosticCarp
 	Status extendedCarpStatus `json:"status,omitempty"`
 }
 
