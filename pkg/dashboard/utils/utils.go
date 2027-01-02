@@ -17,20 +17,27 @@ var FailLogLevel = log.WarnLevel // allows to suppress error logging in some sit
 
 type ControlChan = chan struct{}
 
+// semver2 regex with optional v prefix, anchored to match a full version string.
+var semverRe = regexp.MustCompile(`^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$`)
+
 func ChartAndVersion(x string) (string, string, error) {
 	strs := strings.Split(x, "-")
 	lens := len(strs)
 	if lens < 2 {
 		return "", "", errors.New("can't parse chart version string")
-	} else if lens == 2 {
-		return strs[0], strs[1], nil
-	} else {
-		// semver2 regex , add optional  v prefix
-		re := regexp.MustCompile(`v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?`)
-		match := re.FindString(x)
-		lastInd := strings.LastIndex(x, match)
-		return x[:lastInd-1], match, nil
 	}
+	if lens == 2 {
+		if strs[0] == "" || strs[1] == "" {
+			return "", "", errors.New("can't parse chart version string")
+		}
+		return strs[0], strs[1], nil
+	}
+	for i := len(x) - 1; i > 0; i-- {
+		if x[i] == '-' && semverRe.MatchString(x[i+1:]) {
+			return x[:i], x[i+1:], nil
+		}
+	}
+	return "", "", errors.New("can't parse chart version string")
 }
 
 func TempFile(txt string) (string, func(), error) {

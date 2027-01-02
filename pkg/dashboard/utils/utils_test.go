@@ -87,6 +87,59 @@ func TestChartAndVersion(t *testing.T) {
 			params:    "chart",
 			wantError: true,
 		},
+		{
+			name:      "Chart and version - hyphenated chart name with prerelease and build metadata",
+			params:    "my-chart-1.2.3-alpha.1+build.123",
+			wantChart: "my-chart",
+			wantVer:   "1.2.3-alpha.1+build.123",
+			wantError: false,
+		},
+		{
+			name:      "Chart and version - build metadata containing hyphen",
+			params:    "chart-1.0.0+build-1",
+			wantChart: "chart",
+			wantVer:   "1.0.0+build-1",
+			wantError: false,
+		},
+		{
+			name:      "Chart and version - chart name containing semver-like segment",
+			params:    "my-v1.0.0-app-2.0.0",
+			wantChart: "my-v1.0.0-app",
+			wantVer:   "2.0.0",
+			wantError: false,
+		},
+		{
+			name:      "Chart and version - chart name containing semver-like segment with prerelease",
+			params:    "my-v1.0.0-app-2.0.0-rc.1",
+			wantChart: "my-v1.0.0-app",
+			wantVer:   "2.0.0-rc.1",
+			wantError: false,
+		},
+		{
+			name:      "Chart and version - non-semver multi-hyphen input returns error",
+			params:    "my-app-1.0",
+			wantError: true,
+		},
+		{
+			name:      "Chart and version - version without chart name does not panic",
+			params:    "1.0.0-alpha-1",
+			wantError: true,
+		},
+		{
+			name:      "Chart and version - leading hyphen with prerelease returns error",
+			params:    "-1.0.0-alpha",
+			wantError: true,
+		},
+		{
+			name:      "Chart and version - empty chart name returns error",
+			params:    "-1.0.0",
+			wantError: true,
+		},
+		{
+			name:      "Chart and version - empty version returns error",
+			params:    "chart-",
+			wantError: true,
+		},
 	}
 
 	for _, tt := range tests {
